@@ -161,15 +161,22 @@ typically used in the pre-push hook only; CI always runs the full gate.
 
 ### How it works
 
-The gate resolves the diff with three fallbacks in order:
+The gate resolves the diff with four fallbacks in order:
 
 1. **Upstream tracking branch** — `git diff --name-only @{u}...HEAD` — most precise,
    only shows commits not yet pushed to the remote branch.
-2. **Merge-base** — `git diff --name-only $(git merge-base HEAD main) HEAD` (tries `main`, then `master`) — covers
-   squash/rebase workflows where there is no upstream tracking branch.
-3. **Fallback** — diff resolution failed; the full gate runs as a safe default.
+2. **Nearest remote base** — a branch with no upstream yet (its first push) is compared with the nearest commit that
+   some remote branch already has: of every remote branch, the one that leaves the fewest commits only on this branch.
+   A branch cut from `main` gives `main`'s tip; a branch stacked on another pushed branch gives that branch's tip, so
+   the files of the branch underneath are not counted again and the push does not fall into the full suite. A remote
+   branch that already holds HEAD itself is skipped, since it would report no changed files and run no tests.
+3. **Merge-base** — `git diff --name-only $(git merge-base HEAD main) HEAD` (tries a local `main`, then `master`) — when
+   there is no remote branch to compare with.
+4. **Fallback** — diff resolution failed; the full gate runs as a safe default.
 
-Once the diff is known, each heavy step is evaluated independently:
+The timing header prints which one was used (`basis: upstream`, `nearest-remote`, `merge-base` or `fallback`).
+
+Once the diff is known, each heavy step is evaluated independently:Once the diff is known, each heavy step is evaluated independently:
 
 | Step            | Triggered when                                                                                                                                                                                                                              |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
