@@ -64,16 +64,60 @@ export const DEFAULT_TEST_SKIP_ONLY: RegExp[] = [
 
 export interface ChangedFilesResult {
   files: string[] | null;
-  basis: 'upstream' | 'merge-base' | 'fallback';
+  basis: 'upstream' | 'nearest-remote' | 'merge-base' | 'fallback';
+  /** With basis `nearest-remote`: the remote branch whose history the push is compared against (for example `origin/main`). */
+  baseRef?: string;
+}
+
+const gitOutput = (command: string, cwd: string): string =>
+  execSync(command, { cwd, stdio: ['ignore', 'pipe', 'ignore'] })
+    .toString()
+    .trim();
+
+const toLines = (output: string): string[] => (output ? output.split('\n').filter(Boolean) : []);
+
+/**
+ * The nearest point of the history that a remote branch already has: of every remote branch, the one whose shared history
+ * with HEAD leaves the fewest commits that exist only here. A branch cut from main gives main's tip; a branch stacked on
+ * another pushed branch gives that branch's tip, so the files of the branch underneath are not counted again.
+ *
+ * A remote branch that already holds HEAD itself is skipped: it would leave nothing to compare and report no changed
+ * files, so the gate would run no tests at all.
+ */
+function nearestRemoteBase(appDir: string): { base: string; ref: string } | null {
+  let head: string;
+  let refs: string[];
+  try {
+    head = gitOutput('git rev-parse HEAD', appDir);
+    refs = toLines(gitOutput('git for-each-ref --format="%(refname)" refs/remotes', appDir)).filter(
+      (ref) => !ref.endsWith('/HEAD'),
+    );
+  } catch {
+    return null;
+  }
+  let best: { base: string; ref: string; ahead: number } | null = null;
+  for (const ref of refs) {
+    try {
+      const base = gitOutput(`git merge-base HEAD "${ref}"`, appDir);
+      if (!base || base === head) continue;
+      const ahead = Number(gitOutput(`git rev-list --count "${base}..HEAD"`, appDir));
+      if (!best || ahead < best.ahead) best = { base, ref, ahead };
+    } catch {
+      // No shared history with this branch — skip it.
+    }
+  }
+  return best ? { base: best.base, ref: best.ref.replace(/^refs\/remotes\//, '') } : null;
 }
 
 /**
  * Resolve the list of files changed since the last pushed commit.
  *
- * Tries three strategies in order:
+ * Tries four strategies in order:
  *   1. Diff against upstream tracking branch — most precise for pre-push.
- *   2. Diff against merge-base with main/master — covers squash/rebase workflows.
- *   3. Fallback — returns null; caller must run the full gate.
+ *   2. Diff against the nearest commit a remote branch already has — a branch with no upstream yet (its first push) counts
+ *      only its own files, also when it is stacked on another branch that is not in main yet.
+ *   3. Diff against merge-base with a local main/master — when there is no remote branch to compare with.
+ *   4. Fallback — returns null; caller must run the full gate.
  *
  * @param appDir  Absolute path to the repo root.
  */
@@ -97,7 +141,18 @@ export function resolveChangedFiles(appDir: string): ChangedFilesResult {
     // No upstream configured — fall through.
   }
 
-  // 2. Merge-base against default branch.
+  // 2. Nearest commit that a remote branch already has.
+  const nearest = nearestRemoteBase(appDir);
+  if (nearest) {
+    try {
+      const output = gitOutput(`git diff --name-only ${nearest.base} HEAD`, appDir);
+      return { files: toLines(output), basis: 'nearest-remote', baseRef: nearest.ref };
+    } catch {
+      // Could not diff — fall through to the default branch.
+    }
+  }
+
+  // 3. Merge-base against default branch.
   for (const branch of ['main', 'master']) {
     try {
       const base = execSync(`git merge-base HEAD ${branch}`, {
@@ -118,7 +173,7 @@ export function resolveChangedFiles(appDir: string): ChangedFilesResult {
     }
   }
 
-  // 3. Fallback — ambiguous diff; caller must run the full gate.
+  // 4. Fallback — ambiguous diff; caller must run the full gate.
   return { files: null, basis: 'fallback' };
 }
 
