@@ -18,6 +18,9 @@
  * Usage:
  *   node scripts/sync-smart-gate.js [--check] <path-to-consumer-repo> [<path> ...]
  *
+ * --only-gate-stamp syncs just the stamp module. A consumer can put it in its own folder with
+ * package.json "gateStamp.dir" (default "scripts").
+ *
  * --check changes nothing and exits 1 when a consumer's copy differs from the freshly built
  * source (drift detection, usable from a consumer's own gate or a scheduled run).
  *
@@ -45,7 +48,9 @@ const ARTIFACTS = [
   { built: 'gate-stamp.js', dest: 'gate-stamp.mjs' },
 ];
 const CHECK_ONLY = process.argv.includes('--check');
-const args = process.argv.slice(2).filter((a) => a !== '--check');
+// --only-gate-stamp leaves smart-gate-core alone (for repos that keep it somewhere else).
+const ONLY_STAMP = process.argv.includes('--only-gate-stamp');
+const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 
 if (args.length === 0) {
   console.error('Usage: node scripts/sync-smart-gate.js <consumer-repo-path> [...more]');
@@ -91,9 +96,23 @@ for (const target of args) {
 
   if (!CHECK_ONLY && !existsSync(targetScripts)) mkdirSync(targetScripts, { recursive: true });
 
+  // A consumer may keep the stamp module in its own folder: package.json "gateStamp.dir".
+  let stampDir = 'scripts';
+  try {
+    const pkg = JSON.parse(readFileSync(path.join(absTarget, 'package.json'), 'utf8'));
+    if (typeof pkg.gateStamp?.dir === 'string') stampDir = pkg.gateStamp.dir;
+  } catch {
+    // no package.json: default folder
+  }
+
   for (const { built, dest } of ARTIFACTS) {
+    if (ONLY_STAMP && dest !== 'gate-stamp.mjs') continue;
+    const targetFile =
+      dest === 'gate-stamp.mjs'
+        ? path.join(absTarget, stampDir, dest)
+        : path.join(targetScripts, dest);
+    if (!CHECK_ONLY) mkdirSync(path.dirname(targetFile), { recursive: true });
     const sourceContent = readFileSync(path.resolve(__dirname, 'dist', built), 'utf8');
-    const targetFile = path.join(targetScripts, dest);
     const same = existsSync(targetFile) && readFileSync(targetFile, 'utf8') === sourceContent;
     if (same) {
       console.log(`  ✓  ${target}/${dest} — already up to date`);

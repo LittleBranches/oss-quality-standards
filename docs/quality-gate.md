@@ -312,4 +312,4 @@ Each repo keeps its own list of checks behind these names, and declares in `pack
 
 ### One source, no drift
 
-`gate-stamp.ts` is the only source. `node scripts/sync-smart-gate.js <repo>...` builds it and copies `scripts/gate-stamp.mjs` into each consumer next to `smart-gate-core.js`; `node scripts/sync-smart-gate.js --check <repo>...` exits 1 when a copy differs, and `node scripts/gate-stamp.mjs version` prints the module version. Trade-off: consumers hold a copy (they stay installable and offline, with no package to publish or consume), so a change to the module needs one sync PR per consumer.
+`gate-stamp.ts` is the only source. `node scripts/sync-smart-gate.js <repo>...` builds it and copies `scripts/gate-stamp.mjs` into each consumer (or into `gateStamp.dir` from its `package.json`; `--only-gate-stamp` skips `smart-gate-core.js`); `node scripts/sync-smart-gate.js --check <repo>...` exits 1 when a copy differs, and `node scripts/gate-stamp.mjs version` prints the module version. Trade-off: consumers hold a copy (they stay installable and offline, with no package to publish or consume), so a change to the module needs one sync PR per consumer.
