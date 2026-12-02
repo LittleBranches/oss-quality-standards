@@ -279,3 +279,37 @@ if (!process.env['SKIP_TESTS']) {
 ```
 
 Set `SKIP_TESTS=1` in CI until the flakiness is resolved, then remove the env var. This makes the skip explicit and visible rather than a silent code deletion.
+
+## Two-tier pass stamp (`gate-stamp`)
+
+A local pre-push gate that re-verifies unchanged code on every push is slow, and a full gate that is only a manual command can be forgotten. `scripts/gate-stamp.ts` gives every repo the same two-tier flow:
+
+| Tier      | Runs                                                  | Stamp   |
+| --------- | ----------------------------------------------------- | ------- |
+| Fast gate | on every push, related checks only                    | `smart` |
+| Full gate | once per PR, before it opens: every test, every build | `full`  |
+
+A stamp is a local file in the git common dir (`.git/quality-gate-stamps/`), keyed on the commit's **tree hash**, the hash of the gate's own files, the node major version and the lockfile hash. Any content, lockfile or gate change gives a new key, so a stamp can never vouch for different code. A `smart` stamp never satisfies a `full` check; a full pass also records the `smart` stamp. A dirty working tree is never stamped. A new commit after the full stamp needs a new full run.
+
+### Contract every repo exposes
+
+| npm script         | Meaning                                                                             | Exit            |
+| ------------------ | ----------------------------------------------------------------------------------- | --------------- |
+| `gate:fast`        | the repo's own pre-push checks, then `gate-stamp.mjs write`                         | 0 pass          |
+| `gate:full`        | `gate-stamp.mjs ensure`: runs the repo's full checks when the full stamp is missing | 0 pass          |
+| `gate:full:status` | `gate-stamp.mjs status`: one line, runs no checks                                   | 0 stamp present |
+
+Each repo keeps its own list of checks behind these names, and declares in `package.json`:
+
+```json
+"gateStamp": {
+  "gateFiles": ["scripts", "package.json", ".githooks/pre-push"],
+  "fullCommand": "npm run check:verify:full"
+}
+```
+
+`fullCommand` must run the complete gate and finish with `node scripts/gate-stamp.mjs write --full` (only on success). The pre-push hook calls `node scripts/gate-stamp.mjs check <shas>` first and skips the gate when every pushed tree is stamped.
+
+### One source, no drift
+
+`gate-stamp.ts` is the only source. `node scripts/sync-smart-gate.js <repo>...` builds it and copies `scripts/gate-stamp.mjs` into each consumer next to `smart-gate-core.js`; `node scripts/sync-smart-gate.js --check <repo>...` exits 1 when a copy differs, and `node scripts/gate-stamp.mjs version` prints the module version. Trade-off: consumers hold a copy (they stay installable and offline, with no package to publish or consume), so a change to the module needs one sync PR per consumer.

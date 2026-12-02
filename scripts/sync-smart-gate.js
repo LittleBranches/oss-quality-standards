@@ -2,7 +2,9 @@
 /**
  * sync-smart-gate.js
  *
- * Propagates smart-gate-core to each registered consumer repo.
+ * Propagates the shared gate modules to each registered consumer repo: smart-gate-core
+ * (scripts/smart-gate-core.js) and the two-tier pass stamp (scripts/gate-stamp.mjs, built from
+ * gate-stamp.ts; .mjs so it runs as ESM whatever the consumer's package type is).
  *
  * The canonical source is scripts/smart-gate-core.ts (real TypeScript, typechecked
  * by this repo's own `npm run typecheck` — no special setup). Consumers receive a
@@ -14,7 +16,10 @@
  * any change to its own quality-gate.js import to pick this up.
  *
  * Usage:
- *   node scripts/sync-smart-gate.js <path-to-consumer-repo> [<path> ...]
+ *   node scripts/sync-smart-gate.js [--check] <path-to-consumer-repo> [<path> ...]
+ *
+ * --check changes nothing and exits 1 when a consumer's copy differs from the freshly built
+ * source (drift detection, usable from a consumer's own gate or a scheduled run).
  *
  * Example (run from oss-quality-standards root):
  *   node scripts/sync-smart-gate.js ../giselle-mui ../giselle-sections-sdk
@@ -34,8 +39,13 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const repoRoot = path.resolve(__dirname, '..');
 
-const SOURCE = path.resolve(__dirname, 'dist', 'smart-gate-core.js');
-const args = process.argv.slice(2);
+/** Built file -> file name in the consumer's scripts/ folder. */
+const ARTIFACTS = [
+  { built: 'smart-gate-core.js', dest: 'smart-gate-core.js' },
+  { built: 'gate-stamp.js', dest: 'gate-stamp.mjs' },
+];
+const CHECK_ONLY = process.argv.includes('--check');
+const args = process.argv.slice(2).filter((a) => a !== '--check');
 
 if (args.length === 0) {
   console.error('Usage: node scripts/sync-smart-gate.js <consumer-repo-path> [...more]');
@@ -53,17 +63,19 @@ execFileSync('npx', ['tsc', '-p', 'scripts/tsconfig.build.json'], {
   stdio: 'inherit',
 });
 
-if (!existsSync(SOURCE)) {
-  console.error(`Source not found: ${SOURCE}`);
-  process.exit(1);
+for (const { built } of ARTIFACTS) {
+  if (!existsSync(path.resolve(__dirname, 'dist', built))) {
+    console.error(`Source not found: ${built}`);
+    process.exit(1);
+  }
 }
-
-const sourceContent = readFileSync(SOURCE, 'utf8');
 let allOk = true;
 let failedCount = 0;
 
 console.log('');
-console.log('Syncing smart-gate-core.js to consumer repos…');
+console.log(
+  CHECK_ONLY ? 'Checking consumer repos for drift…' : 'Syncing gate modules to consumer repos…',
+);
 
 for (const target of args) {
   const absTarget = path.resolve(process.cwd(), target);
@@ -77,28 +89,31 @@ for (const target of args) {
     continue;
   }
 
-  // Create scripts/ directory if it doesn't exist yet.
-  if (!existsSync(targetScripts)) {
-    mkdirSync(targetScripts, { recursive: true });
-  }
+  if (!CHECK_ONLY && !existsSync(targetScripts)) mkdirSync(targetScripts, { recursive: true });
 
-  // Skip if the existing file is byte-for-byte identical.
-  if (existsSync(targetFile)) {
-    const existing = readFileSync(targetFile, 'utf8');
-    if (existing === sourceContent) {
-      console.log(`  ✓  ${target} — already up to date`);
+  for (const { built, dest } of ARTIFACTS) {
+    const sourceContent = readFileSync(path.resolve(__dirname, 'dist', built), 'utf8');
+    const targetFile = path.join(targetScripts, dest);
+    const same = existsSync(targetFile) && readFileSync(targetFile, 'utf8') === sourceContent;
+    if (same) {
+      console.log(`  ✓  ${target}/${dest} — already up to date`);
       continue;
     }
-  }
-
-  try {
-    copyFileSync(SOURCE, targetFile);
-    console.log(`  ✓  ${target} — synced`);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    console.error(`  ✗  ${target} — copy failed: ${message}`);
-    allOk = false;
-    failedCount++;
+    if (CHECK_ONLY) {
+      console.error(`  ✗  ${target}/${dest} — differs from the canonical build`);
+      allOk = false;
+      failedCount++;
+      continue;
+    }
+    try {
+      copyFileSync(path.resolve(__dirname, 'dist', built), targetFile);
+      console.log(`  ✓  ${target}/${dest} — synced`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error(`  ✗  ${target}/${dest} — copy failed: ${message}`);
+      allOk = false;
+      failedCount++;
+    }
   }
 }
 
@@ -107,6 +122,6 @@ if (allOk) {
   console.log('✅  Sync complete');
   process.exit(0);
 } else {
-  console.error(`❌  ${failedCount} of ${args.length} target(s) failed — check paths above`);
+  console.error(`❌  ${failedCount} of ${args.length} target(s) failed — check the lines above`);
   process.exit(1);
 }
