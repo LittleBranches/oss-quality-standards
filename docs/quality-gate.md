@@ -151,6 +151,61 @@ This step is manual and sits outside `scripts/quality-gate.js` — it requires a
 
 ---
 
+## Branch-name check
+
+Every branch is named `<type>/<YYYYMMDD>-<issue>-<slug>` (see [section 2.1](./AGENTS.md#21--branch-naming)). The check is one shared module, `branch-name.ts`, compiled and copied into each consumer as `scripts/branch-name.mjs` by `scripts/sync-smart-gate.js`, with the gate modules. It is also a small CLI:
+
+```sh
+node scripts/branch-name.mjs check <branch> [...]   # exit 1 and explain when a name does not conform
+node scripts/branch-name.mjs warn <branch>          # explain, but always exit 0
+```
+
+A repo lists the branches it exempts in `package.json`; `main` is always exempt. A pattern is an exact name or a prefix ending in `*`:
+
+```json
+{ "branchNames": { "exempt": ["chore/session-wrap-*"] } }
+```
+
+### Block at push: `.githooks/pre-push`
+
+After the loop that reads the pushed refs, collect the branch names of the refs that are not deletes (a delete must always be allowed, so a badly named branch can still be removed) and check them before the gate or the pass stamp:
+
+```sh
+zero=0000000000000000000000000000000000000000
+BRANCHES=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # ... the loop the hook already has ...
+  if [ "$local_sha" != "$zero" ]; then
+    case "$remote_ref" in refs/heads/*) BRANCHES="$BRANCHES ${remote_ref#refs/heads/}" ;; esac
+  fi
+done
+
+if [ -n "$BRANCHES" ] && [ -f scripts/branch-name.mjs ]; then
+  # shellcheck disable=SC2086
+  "$NODE" scripts/branch-name.mjs check $BRANCHES || exit 1
+fi
+```
+
+### Warn at checkout: `.githooks/post-checkout`
+
+Git runs `post-checkout` after `git checkout`, `git switch` and `git worktree add`, so a badly named branch is flagged the moment it is created or opened. Git has no hook that blocks creating a branch or a worktree, so this hook only warns:
+
+```sh
+#!/usr/bin/env sh
+# $3 is 1 for a branch checkout (and for git worktree add), 0 for a file checkout.
+[ "$3" = 1 ] || exit 0
+branch=$(git symbolic-ref -q --short HEAD) || exit 0   # detached HEAD: nothing to name
+NODE=$(command -v node 2>/dev/null) || exit 0
+[ -f scripts/branch-name.mjs ] && "$NODE" scripts/branch-name.mjs warn "$branch"
+exit 0
+```
+
+### What it cannot do
+
+- It does not stop creating a worktree, and it cannot check a worktree's folder name. Create worktrees from the branch name so the folder carries the same string.
+- A hook can be bypassed (`git push --no-verify`), and a branch created on the hosting site never passes through a local hook.
+- It checks the form of the name, not that the number is a real, open ticket.
+
 ## Smart gate (consumer repos only)
 
 The smart gate is an opt-in mode that skips heavy steps when the changed files
