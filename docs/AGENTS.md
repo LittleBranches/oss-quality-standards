@@ -146,6 +146,12 @@ T. [TypeScript Type Ownership](#t--typescript-type-ownership)
 | `test/`     | `test`      | Adding or updating tests only             |
 | `style/`    | `style`     | Formatting, white-space (no logic change) |
 
+Every branch name is `<type>/<YYYYMMDD>-<issue>-<slug>`: the prefix from the table, the date the work started, the ticket number, and a short lowercase slug. For example `fix/20261202-840-drop-legacy-entries`. When the ticket is not in the repo's own tracker, name the tracker too (`other-1168`). If there is no ticket yet, create the ticket first. The worktree folder for a branch carries the same string without the type prefix.
+
+The name is the only link between a local branch and its ticket, and it is what tools use to link a pull request to its issue. A branch with no number cannot be told apart from stale work.
+
+A repo can exempt branches that have no ticket by design in `package.json` (`"branchNames": { "exempt": ["chore/session-wrap-*"] }`). `main` is always exempt. The [branch-name check](./quality-gate.md#branch-name-check) enforces the rule in the git hooks.
+
 ### 2.2 — Commit conventions (Conventional Commits)
 
 Format: `<type>(<scope>): <description>`

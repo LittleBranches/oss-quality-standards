@@ -3,8 +3,9 @@
  * sync-smart-gate.js
  *
  * Propagates the shared gate modules to each registered consumer repo: smart-gate-core
- * (scripts/smart-gate-core.js) and the two-tier pass stamp (scripts/gate-stamp.mjs, built from
- * gate-stamp.ts; .mjs so it runs as ESM whatever the consumer's package type is).
+ * (scripts/smart-gate-core.js), the two-tier pass stamp (scripts/gate-stamp.mjs, built from
+ * gate-stamp.ts; .mjs so it runs as ESM whatever the consumer's package type is) and the branch-name
+ * check (scripts/branch-name.mjs, built from branch-name.ts, the same way).
  *
  * The canonical source is scripts/smart-gate-core.ts (real TypeScript, typechecked
  * by this repo's own `npm run typecheck` — no special setup). Consumers receive a
@@ -46,6 +47,7 @@ const repoRoot = path.resolve(__dirname, '..');
 const ARTIFACTS = [
   { built: 'smart-gate-core.js', dest: 'smart-gate-core.js' },
   { built: 'gate-stamp.js', dest: 'gate-stamp.mjs' },
+  { built: 'branch-name.js', dest: 'branch-name.mjs' },
 ];
 const CHECK_ONLY = process.argv.includes('--check');
 // --only-gate-stamp leaves smart-gate-core alone (for repos that keep it somewhere else).

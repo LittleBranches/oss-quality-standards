@@ -14,7 +14,7 @@
     "write-heading-ids": "docusaurus write-heading-ids",
     "typecheck": "tsc",
     "build:smart-gate": "tsc -p scripts/tsconfig.build.json",
-    "test:smart-gate": "npm run build:smart-gate && node --test scripts/smart-gate-core.test.mjs scripts/gate-stamp.test.mjs",
+    "test:smart-gate": "npm run build:smart-gate && node --test scripts/smart-gate-core.test.mjs scripts/gate-stamp.test.mjs scripts/branch-name.test.mjs",
     "fm:fix": "prettier --write .",
     "fm:check": "prettier --check .",
     "banned-content": "node scripts/check-banned-content.mjs",
