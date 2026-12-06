@@ -223,6 +223,10 @@ Because the gate is always enforced at push time, AI must **not** run it proacti
 
 If a repo has no pre-push hook, note this to the branch owner rather than substituting manual gate runs.
 
+### 3.4 — Once the pull request is open
+
+In a repo with a full gate (see the [two-tier pass stamp](./quality-gate.md#two-tier-pass-stamp-gate-stamp)), it runs **once, before the pull request opens**. After that no commit calls for it: not a conflict resolution, not a merge from the default branch, not a review fix. Commit and push; the pre-push hook is the gate. AI must not start a gate by hand for such a commit, and the full gate runs again only when the branch owner asks. This overrides any older wording that asks for a new full run after every commit.
+
 ---
 
 ## 4. PR Review Workflow

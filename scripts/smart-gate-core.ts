@@ -64,7 +64,7 @@ export const DEFAULT_TEST_SKIP_ONLY: RegExp[] = [
 
 export interface ChangedFilesResult {
   files: string[] | null;
-  basis: 'upstream' | 'nearest-remote' | 'merge-base' | 'fallback';
+  basis: 'merge-resolution' | 'upstream' | 'nearest-remote' | 'merge-base' | 'fallback';
   /** With basis `nearest-remote`: the remote branch whose history the push is compared against (for example `origin/main`). */
   baseRef?: string;
 }
@@ -110,9 +110,49 @@ function nearestRemoteBase(appDir: string): { base: string; ref: string } | null
 }
 
 /**
+ * The files a push has to re-check when all it adds is a merge of the default branch into an already pushed branch (a conflict
+ * resolution, or bringing the branch up to date). Both sides passed a gate on their own, so only what can differ between them is
+ * counted: files both sides changed since they parted (whichever side the resolution kept), and files the merge commit itself
+ * left different from both. `null` when the push is anything else. It can miss two changes in different files that break each
+ * other's behaviour; the type check still runs, and the next full gate catches the rest.
+ */
+function mergeResolutionFiles(appDir: string): string[] | null {
+  try {
+    const [, ours, theirs, ...more] = gitOutput('git rev-list --parents -n 1 HEAD', appDir).split(
+      ' ',
+    );
+    if (!ours || !theirs || more.length > 0) return null;
+    // only the merge itself is unpushed
+    if (gitOutput('git rev-parse --verify "@{u}"', appDir) !== ours) return null;
+    const fromDefault = ['origin/HEAD', 'origin/main', 'origin/master'].some((ref) => {
+      try {
+        gitOutput(`git merge-base --is-ancestor ${theirs} ${ref}`, appDir);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!fromDefault) return null;
+    const base = gitOutput(`git merge-base ${ours} ${theirs}`, appDir);
+    const changed = (side: string) =>
+      toLines(gitOutput(`git diff --name-only ${base} ${side}`, appDir));
+    const inTheirs = new Set(changed(theirs));
+    const editedInMerge = toLines(
+      gitOutput('git diff-tree -r --cc --no-commit-id --name-only HEAD', appDir),
+    );
+    return [
+      ...new Set([...changed(ours).filter((file) => inTheirs.has(file)), ...editedInMerge]),
+    ].sort();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Resolve the list of files changed since the last pushed commit.
  *
- * Tries four strategies in order:
+ * A merge of the default branch into a pushed branch is answered first (see `mergeResolutionFiles`): `merge-resolution`.
+ * Otherwise it tries four strategies in order:
  *   1. Diff against upstream tracking branch — most precise for pre-push.
  *   2. Diff against the nearest commit a remote branch already has — a branch with no upstream yet (its first push) counts
  *      only its own files, also when it is stacked on another branch that is not in main yet.
@@ -122,6 +162,9 @@ function nearestRemoteBase(appDir: string): { base: string; ref: string } | null
  * @param appDir  Absolute path to the repo root.
  */
 export function resolveChangedFiles(appDir: string): ChangedFilesResult {
+  const resolution = mergeResolutionFiles(appDir);
+  if (resolution) return { files: resolution, basis: 'merge-resolution' };
+
   // 1. Upstream tracking branch.
   try {
     const upstream = execSync('git rev-parse --abbrev-ref --symbolic-full-name @{u}', {
@@ -213,8 +256,10 @@ export function evaluateTriggers(
   if (!files) return { tests: 'all', build: true, storybook: includeStorybook };
   if (files.length === 0) return { tests: 'none', build: false, storybook: false };
 
-  const anyBuild = files.some((f) => buildTrigger.some((p) => p.test(f)));
-  const anyStory = files.some((f) => storyTrigger.some((p) => p.test(f)));
+  // Markdown is never bundled, also when it sits beside the source (a component's README or roadmap).
+  const built = files.filter((f) => !f.endsWith('.md'));
+  const anyBuild = built.some((f) => buildTrigger.some((p) => p.test(f)));
+  const anyStory = built.some((f) => storyTrigger.some((p) => p.test(f)));
   const onlyNonTest = files.every((f) => testSkipOnly.some((p) => p.test(f)));
   const anySrc = files.some((f) => f.startsWith('src/'));
   // Only files that can bear on tests count towards the threshold: a branch that adds a component also adds its

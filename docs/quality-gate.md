@@ -216,7 +216,12 @@ typically used in the pre-push hook only; CI always runs the full gate.
 
 ### How it works
 
-The gate resolves the diff with four fallbacks in order:
+**A merge of the default branch into a pushed branch** is recognised first (`basis: merge-resolution`): when the only
+unpushed commit is that merge, the changed files are those both sides changed, plus any the merge commit left different from
+both. A conflict resolved in one Markdown file runs no tests and no builds. It can miss two changes in different files that
+break each other's behaviour: the type check still runs, and the next full gate catches the rest.
+
+Otherwise the gate resolves the diff with four fallbacks in order:
 
 1. **Upstream tracking branch** — `git diff --name-only @{u}...HEAD` — most precise,
    only shows commits not yet pushed to the remote branch.
@@ -229,7 +234,7 @@ The gate resolves the diff with four fallbacks in order:
    there is no remote branch to compare with.
 4. **Fallback** — diff resolution failed; the full gate runs as a safe default.
 
-The timing header prints which one was used (`basis: upstream`, `nearest-remote`, `merge-base` or `fallback`).
+The timing header prints which one was used (`basis: merge-resolution`, `upstream`, `nearest-remote`, `merge-base` or `fallback`).
 
 Once the diff is known, each heavy step is evaluated independently:Once the diff is known, each heavy step is evaluated independently:
 
@@ -238,6 +243,8 @@ Once the diff is known, each heavy step is evaluated independently:Once the diff
 | Tests           | Skipped only when all files match the skip-only list; targeted when `src/` changed (co-located `.test.ts`); full suite if more than 25 changed files bear on tests (files on the skip-only list do not count) or if no `src/` files changed |
 | tsup build      | `src/`, `tsup.config.ts`, `tsconfig.json`, or `package.json` changed                                                                                                                                                                        |
 | Storybook build | `src/`, `*.stories.ts`, `*.stories.tsx`, or `.storybook/` changed                                                                                                                                                                           |
+
+Markdown files alone trigger neither build step.
 
 Core static checks (banned content, structure, prettier, eslint, tsc) always run.
 
@@ -344,15 +351,15 @@ A local pre-push gate that re-verifies unchanged code on every push is slow, and
 | Fast gate | on every push, related checks only                    | `smart` |
 | Full gate | once per PR, before it opens: every test, every build | `full`  |
 
-A stamp is a local file in the git common dir (`.git/quality-gate-stamps/`), keyed on the commit's **tree hash**, the hash of the gate's own files, the node major version and the lockfile hash. Any content, lockfile or gate change gives a new key, so a stamp can never vouch for different code. A `smart` stamp never satisfies a `full` check; a full pass also records the `smart` stamp. A dirty working tree is never stamped. A new commit after the full stamp needs a new full run.
+A stamp is a local file in the git common dir (`.git/quality-gate-stamps/`), keyed on the commit's **tree hash**, the hash of the gate's own files, the node major version and the lockfile hash. Any content, lockfile or gate change gives a new key, so a stamp can never vouch for different code. A `smart` stamp never satisfies a `full` check; a full pass also records the `smart` stamp. A dirty working tree is never stamped. Before the pull request opens, a new commit after the full stamp needs a new full run. Once it is open, nothing does: see [`AGENTS.md` §3.4](./AGENTS.md#34--once-the-pull-request-is-open).
 
 ### Contract every repo exposes
 
-| npm script         | Meaning                                                                             | Exit            |
-| ------------------ | ----------------------------------------------------------------------------------- | --------------- |
-| `gate:fast`        | the repo's own pre-push checks, then `gate-stamp.mjs write`                         | 0 pass          |
-| `gate:full`        | `gate-stamp.mjs ensure`: runs the repo's full checks when the full stamp is missing | 0 pass          |
-| `gate:full:status` | `gate-stamp.mjs status`: one line, runs no checks                                   | 0 stamp present |
+| npm script         | Meaning                                                                                                                                        | Exit            |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------------- |
+| `gate:fast`        | the repo's own pre-push checks, then `gate-stamp.mjs write`                                                                                    | 0 pass          |
+| `gate:full`        | `gate-stamp.mjs ensure`: runs the repo's full checks when the full stamp is missing; refused while a pull request is open, unless `-- --again` | 0 pass          |
+| `gate:full:status` | `gate-stamp.mjs status`: one line, runs no checks                                                                                              | 0 stamp present |
 
 Each repo keeps its own list of checks behind these names, and declares in `package.json`:
 
