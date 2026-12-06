@@ -15,7 +15,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveChangedFiles } from './dist/smart-gate-core.js';
+import { evaluateTriggers, resolveChangedFiles } from './dist/smart-gate-core.js';
 
 /**
  * Git runs hooks (the pre-push hook that runs this test) with GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE and friends set. Left in the
@@ -175,5 +175,90 @@ describe('resolveChangedFiles, with an upstream', () => {
     const result = resolveChangedFiles(work);
     assert.deepEqual(result.files, ['src/new.ts']);
     assert.equal(result.basis, 'upstream');
+  });
+});
+
+/** A pushed branch, then main moves on, then main is merged into the branch (resolving `shared.md` by hand). */
+function mergedMain({ pushBranch = true } = {}) {
+  const work = makeRepo();
+  commit(work, { 'docs/shared.md': 'base\n' }, 'shared');
+  git(work, 'push', '-q');
+  git(work, 'checkout', '-q', '-b', 'feature');
+  commit(work, { 'docs/shared.md': 'ours\n', 'src/ours.ts': 'ours' }, 'ours');
+  if (pushBranch) git(work, 'push', '-q', '-u', 'origin', 'feature');
+  git(work, 'checkout', '-q', 'main');
+  commit(work, { 'docs/shared.md': 'theirs\n', 'src/theirs.ts': 'theirs' }, 'theirs');
+  git(work, 'push', '-q');
+  git(work, 'checkout', '-q', 'feature');
+  assert.throws(() => git(work, 'merge', '-q', '--no-edit', 'origin/main'));
+  commit(work, { 'docs/shared.md': 'ours\ntheirs\n' }, 'merge main');
+  return work;
+}
+
+describe('a merge of main into a pushed branch', () => {
+  it('counts only the files both sides changed, not everything main brought', () => {
+    const result = resolveChangedFiles(mergedMain());
+    assert.equal(result.basis, 'merge-resolution');
+    assert.deepEqual(result.files, ['docs/shared.md']);
+  });
+
+  it('counts a source file both sides changed, merged without a conflict too', () => {
+    const work = makeRepo();
+    const lines = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'];
+    commit(work, { 'src/both.ts': lines.join('\n') }, 'both');
+    git(work, 'push', '-q');
+    git(work, 'checkout', '-q', '-b', 'feature');
+    commit(work, { 'src/both.ts': ['A', ...lines.slice(1)].join('\n') }, 'ours');
+    git(work, 'push', '-q', '-u', 'origin', 'feature');
+    git(work, 'checkout', '-q', 'main');
+    commit(work, { 'src/both.ts': [...lines.slice(0, -1), 'I'].join('\n') }, 'theirs');
+    git(work, 'push', '-q');
+    git(work, 'checkout', '-q', 'feature');
+    git(work, 'merge', '-q', '--no-edit', 'origin/main');
+    assert.deepEqual(resolveChangedFiles(work).files, ['src/both.ts']);
+  });
+
+  it('is not used when an unpushed commit sits under the merge', () => {
+    const work = mergedMain();
+    git(work, 'reset', '-q', '--hard', 'HEAD^1');
+    commit(work, { 'src/unpushed.ts': 'new' }, 'not pushed yet');
+    assert.throws(() => git(work, 'merge', '-q', '--no-edit', 'origin/main'));
+    commit(work, { 'docs/shared.md': 'both\n' }, 'merge main');
+    const result = resolveChangedFiles(work);
+    assert.equal(result.basis, 'upstream');
+    assert.ok(result.files.includes('src/unpushed.ts'));
+  });
+
+  it('is not used for a merge of a branch that is not on the default branch', () => {
+    const work = makeRepo();
+    git(work, 'checkout', '-q', '-b', 'feature');
+    commit(work, { 'src/ours.ts': 'ours' }, 'ours');
+    git(work, 'push', '-q', '-u', 'origin', 'feature');
+    git(work, 'checkout', '-q', '-b', 'other', 'main');
+    commit(work, { 'src/other.ts': 'other' }, 'other');
+    git(work, 'checkout', '-q', 'feature');
+    git(work, 'merge', '-q', '--no-edit', 'other');
+    const result = resolveChangedFiles(work);
+    assert.equal(result.basis, 'upstream');
+    assert.deepEqual(result.files, ['src/other.ts']);
+  });
+});
+
+describe('markdown alone', () => {
+  it('triggers neither tests nor builds, wherever it sits', () => {
+    const triggers = evaluateTriggers(['src/components/x/roadmap.md', 'docs/a.md'], {
+      includeStorybook: true,
+    });
+    assert.deepEqual(triggers, { tests: 'none', build: false, storybook: false });
+  });
+});
+
+describe('a merge resolved by keeping one side', () => {
+  it('still counts the file both sides changed', () => {
+    const work = mergedMain();
+    git(work, 'reset', '-q', '--hard', 'HEAD^1');
+    assert.throws(() => git(work, 'merge', '-q', '--no-edit', 'origin/main'));
+    commit(work, { 'docs/shared.md': 'theirs\n' }, 'merge main, theirs kept');
+    assert.deepEqual(resolveChangedFiles(work).files, ['docs/shared.md']);
   });
 });

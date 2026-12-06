@@ -2,7 +2,7 @@
  * Tests for the shared two-tier pass stamp. Run with `npm run test:smart-gate` (builds first).
  * Each test gets a throwaway git repo, so the answers are git's own, not a mock's.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -113,5 +113,59 @@ describe('full stamp', () => {
     assert.equal(writeStamp(dir, cfg, 'full'), 'dirty');
     assert.ok(fullStatus(dir, cfg).line.includes('dirty'));
     assert.equal(fullStatus(dir, cfg, 'nope').ok, false);
+  });
+});
+
+describe('gate:full on a branch with an open pull request', () => {
+  const cli = path.resolve(import.meta.dirname, 'dist/gate-stamp.js');
+  /** Runs `ensure` in the temporary repo with a stand-in `gh` that answers with the given pull request state. */
+  function ensure(state, ...args) {
+    const bin = mkdtempSync(path.join(tmpdir(), 'gate-gh-'));
+    writeFileSync(
+      path.join(bin, 'gh'),
+      state ? `#!/bin/sh\necho ${state}\n` : '#!/bin/sh\nexit 1\n',
+      {
+        mode: 0o755,
+      },
+    );
+    writeFileSync(
+      path.join(dir, 'package.json'),
+      JSON.stringify({
+        name: 'x',
+        gateStamp: { gateFiles: ['scripts/gate'], fullCommand: 'echo RAN' },
+      }),
+    );
+    git('add', '-A');
+    git(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'config',
+    );
+    const result = spawnSync(process.execPath, [cli, 'ensure', ...args], {
+      cwd: dir,
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+      encoding: 'utf8',
+    });
+    rmSync(bin, { recursive: true, force: true });
+    return result;
+  }
+
+  it('refuses to start the full run and says what to do instead', () => {
+    const result = ensure('OPEN');
+    assert.equal(result.status, 1);
+    assert.doesNotMatch(result.stdout, /RAN/);
+    assert.match(result.stdout, /pull request is already open.*push.*--again/s);
+  });
+
+  it('runs it with --again, and with no open pull request or no answer from gh', () => {
+    assert.match(ensure('OPEN', '--again').stdout, /RAN/);
+    assert.match(ensure('MERGED').stdout, /RAN/);
+    assert.match(ensure(null).stdout, /RAN/);
   });
 });

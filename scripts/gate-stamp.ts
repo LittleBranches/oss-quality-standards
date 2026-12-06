@@ -28,7 +28,8 @@
  *   gate-stamp.mjs check <sha>...   exit 0 when every sha has a smart stamp (pre-push hook)
  *   gate-stamp.mjs write [--full]   record a pass for HEAD; refuses a dirty tree
  *   gate-stamp.mjs status [rev]     one line; exit 0 when rev (default HEAD) has a full stamp
- *   gate-stamp.mjs ensure [rev]     status; when missing, run gateStamp.fullCommand, then report
+ *   gate-stamp.mjs ensure [rev]     status; when missing, run gateStamp.fullCommand, then report. Refused on a branch with
+ *                                   an open pull request (the pre-push hook gates it) unless --again is passed
  *   gate-stamp.mjs version          print GATE_STAMP_VERSION
  */
 import { createHash } from 'node:crypto';
@@ -38,7 +39,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** Version of this module. A consumer's copy is compared with the canonical one by the sync script. */
-export const GATE_STAMP_VERSION = 1;
+export const GATE_STAMP_VERSION = 2;
 
 /** Bump to invalidate every existing stamp by hand. */
 export const GATE_VERSION = 1;
@@ -213,6 +214,20 @@ export function fullStatus(
   };
 }
 
+/**
+ * Whether the checked-out branch has an open pull request, asked of the `gh` CLI. No `gh`, no sign-in, no network or no pull
+ * request all answer false: the refusal is a guard against wasted runs, never a reason a gate cannot run.
+ */
+export function hasOpenPullRequest(appDir: string): boolean {
+  const result = spawnSync('gh', ['pr', 'view', '--json', 'state', '--jq', '.state'], {
+    cwd: appDir,
+    encoding: 'utf8',
+    env: gitEnv(),
+    timeout: 20_000,
+  });
+  return result.status === 0 && result.stdout.trim() === 'OPEN';
+}
+
 function main(argv: string[]): number {
   const [cmd, ...rest] = argv;
   if (cmd === 'version') {
@@ -230,21 +245,29 @@ function main(argv: string[]): number {
     return 0;
   }
   if (cmd === 'status' || cmd === 'ensure') {
-    let result = fullStatus(appDir, cfg, rest[0]);
+    const rev = rest.find((arg) => !arg.startsWith('--'));
+    let result = fullStatus(appDir, cfg, rev);
     if (cmd === 'ensure' && !result.ok) {
       if (!isWorkingTreeClean(appDir)) {
         console.log(result.line);
         return 1;
       }
+      if (!rest.includes('--again') && hasOpenPullRequest(appDir)) {
+        console.log(
+          `${result.line}\nnot run: a pull request is already open for this branch. Just push: the pre-push hook gates it.\n` +
+            'The full gate runs once, before a pull request opens. Only if the owner asks: npm run gate:full -- --again',
+        );
+        return 1;
+      }
       console.log(`${result.line}\nrunning the full gate (several minutes)…`);
       spawnSync(cfg.fullCommand, { cwd: appDir, stdio: 'inherit', shell: true });
-      result = fullStatus(appDir, cfg, rest[0]);
+      result = fullStatus(appDir, cfg, rev);
     }
     console.log(result.line);
     return result.ok ? 0 : 1;
   }
   console.error(
-    'usage: gate-stamp.mjs check <sha>... | write [--full] | status [rev] | ensure [rev] | version',
+    'usage: gate-stamp.mjs check <sha>... | write [--full] | status [rev] | ensure [rev] [--again] | version',
   );
   return 2;
 }
