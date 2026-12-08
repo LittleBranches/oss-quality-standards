@@ -126,7 +126,7 @@ T. [TypeScript Type Ownership](#t--typescript-type-ownership)
 - Auto-generate or auto-populate a PR description using the GitHub UI Copilot button — all PRs must be created via `gh pr create` from the terminal.
 - Make "cleanup" changes unrelated to the task at hand.
 - Introduce new dependencies without listing and explaining them first.
-- **Run the quality gate proactively.** The gate runs automatically on every push (pre-push hook) and on every Vercel build. Running it manually during normal work is unnecessary and slows the developer down. See §3.3.
+- **Run the quality gate proactively.** The pre-push hook runs it on every push. Running it by hand during normal work slows the developer down and adds no safety. The one standing exception is the single full run per pull request in a repo that records a full pass. See §3.3.
 - **Name or path-reference a private repository in any content posted to a public repository** — a commit, PR description, issue/PR body or comment, or committed doc — even generically-worded content that would let a reader infer a private repo's existence or structure. Describe anything sourced from a private context generically instead (e.g. "settled in an internal design session," "a private consuming app"). This applies beyond what any local banned-content scanner catches: that scanner only covers committed files, not content posted live to an issue/PR/comment. See §12/§13 for the enforced denylist.
 
 ---
@@ -210,16 +210,15 @@ Steps 0a and 0b only apply in repos that include those scripts. If `scripts/chec
 
 Step 7 (`npm audit`) is CI-only and is not part of the pre-push hook. Run it manually whenever a dependency is added or updated, or when the CI report flags a vulnerability.
 
-### 3.3 — When AI must NOT run the gate
+### 3.3 — When AI runs the gate
 
-The quality gate is enforced automatically in two places:
+The pre-push hook runs the repo's smart (affected-only) gate on every `git push` and blocks the push if a check fails. Read the hook before relying on it: some hooks only check the branch name, and there the gate runs only when someone runs it.
 
-1. **Pre-push hook** — runs `check:verify` on every `git push`, blocking the push if any check fails.
-2. **Vercel / CI build** — runs `check:verify` on every push to remote.
-
-Because the gate is always enforced at push time, AI must **not** run it proactively during normal work. Running it mid-task is slow, produces noise, and adds no safety — the hook will catch everything before the code reaches remote.
-
-**The only time AI may run the gate is when explicitly asked by the branch owner**, and only in exceptional cases (e.g. a very large batch of changes where the branch owner wants an early warning before pushing). The default assumption is: the hook handles it.
+- **During normal work, AI does not run the gate.** It runs the typecheck, the tests of the folders it changed, and any quick check the repo's AGENTS.md lists for the kind of change it made. Then it pushes, and the push is the gate run.
+- **One full run per pull request, where the repo asks for it.** A repo with a `gate:full:status` script requires one full pass per pull request. Run `npm run gate:full` once, before the branch's first push; its stamp lets the push skip its own run. Do not also run the smart gate: the full pass covers it.
+- **Never gate the same tree twice, and never start a gate to find out what is wrong.** A gate takes minutes and stops at its first failing check. Find problems with the quick checks above; if a gate still fails, fix everything its output names, re-run only the failed checks, and run the gate once more.
+- **Otherwise, run the gate only when the branch owner asks.**
+- **Where CI does not run**, the local gate is the only evidence: say so in the pull request instead of implying CI passed.
 
 If a repo has no pre-push hook, note this to the branch owner rather than substituting manual gate runs.
 
