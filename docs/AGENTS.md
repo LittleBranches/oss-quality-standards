@@ -126,7 +126,7 @@ T. [TypeScript Type Ownership](#t--typescript-type-ownership)
 - Auto-generate or auto-populate a PR description using the GitHub UI Copilot button — all PRs must be created via `gh pr create` from the terminal.
 - Make "cleanup" changes unrelated to the task at hand.
 - Introduce new dependencies without listing and explaining them first.
-- **Run the quality gate proactively.** The pre-push hook runs it on every push. Running it by hand during normal work slows the developer down and adds no safety. The one standing exception is the single full run per pull request in a repo that records a full pass. See §3.3.
+- **Run a whole test suite or the quality gate by hand.** No session runs a whole test suite or a quality gate by hand. Run the typecheck and only the tests of the files you changed, then push: the pre-push hook is the one full run. A Markdown-only change never runs the full gate. `gate:full` runs only when the owner asks for it. See §3.3.
 - **Name or path-reference a private repository in any content posted to a public repository** — a commit, PR description, issue/PR body or comment, or committed doc — even generically-worded content that would let a reader infer a private repo's existence or structure. Describe anything sourced from a private context generically instead (e.g. "settled in an internal design session," "a private consuming app"). This applies beyond what any local banned-content scanner catches: that scanner only covers committed files, not content posted live to an issue/PR/comment. See §12/§13 for the enforced denylist.
 
 ---
@@ -214,17 +214,16 @@ Step 7 (`npm audit`) is CI-only and is not part of the pre-push hook. Run it man
 
 The pre-push hook runs the repo's smart (affected-only) gate on every `git push` and blocks the push if a check fails. Read the hook before relying on it: some hooks only check the branch name, and there the gate runs only when someone runs it.
 
-- **During normal work, AI does not run the gate.** It runs the typecheck, the tests of the folders it changed, and any quick check the repo's AGENTS.md lists for the kind of change it made. Then it pushes, and the push is the gate run.
-- **One full run per pull request, where the repo asks for it.** A repo with a `gate:full:status` script requires one full pass per pull request. Run `npm run gate:full` once, before the branch's first push; its stamp lets the push skip its own run. Do not also run the smart gate: the full pass covers it.
+- **No session runs a whole test suite or a quality gate by hand. Run the typecheck and only the tests of the files you changed, then push: the pre-push hook is the one full run. A Markdown-only change never runs the full gate. `gate:full` runs only when the owner asks for it.** The hook runs the gate on the push; the push is the gate run.
 - **Never gate the same tree twice, and never start a gate to find out what is wrong.** A gate takes minutes and stops at its first failing check. Find problems with the quick checks above; if a gate still fails, fix everything its output names, re-run only the failed checks, and run the gate once more.
-- **Otherwise, run the gate only when the branch owner asks.**
+- **The owner can ask for a full gate.** Only then does `gate:full` run, and only the owner asks.
 - **Where CI does not run**, the local gate is the only evidence: say so in the pull request instead of implying CI passed.
 
 If a repo has no pre-push hook, note this to the branch owner rather than substituting manual gate runs.
 
 ### 3.4 — Once the pull request is open
 
-In a repo with a full gate (see the [two-tier pass stamp](./quality-gate.md#two-tier-pass-stamp-gate-stamp)), it runs **once, before the pull request opens**. After that no commit calls for it: not a conflict resolution, not a merge from the default branch, not a review fix. Commit and push; the pre-push hook is the gate. AI must not start a gate by hand for such a commit, and the full gate runs again only when the branch owner asks. This overrides any older wording that asks for a new full run after every commit.
+After the pull request opens, no commit calls for a gate run by hand: not a conflict resolution, not a merge from the default branch, not a review fix. Commit and push; the pre-push hook is the gate. AI must not start a gate by hand for such a commit, and the full gate runs only when the branch owner asks.
 
 ---
 

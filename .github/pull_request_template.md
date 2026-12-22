@@ -16,7 +16,7 @@
 
 ## Checklist
 
-- [ ] Quality gate green (`npm run check:verify`)
+- [ ] Pre-push gate passed (not run by hand)
 - [ ] No commented-out code, `console.log`, `TODO`, or `FIXME`
 - [ ] No new undisclosed dependencies
 - [ ] No secrets or credentials in committed files
