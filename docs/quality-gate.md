@@ -344,14 +344,14 @@ Set `SKIP_TESTS=1` in CI until the flakiness is resolved, then remove the env va
 
 ## Two-tier pass stamp (`gate-stamp`)
 
-A local pre-push gate that re-verifies unchanged code on every push is slow, and a full gate that is only a manual command can be forgotten. `scripts/gate-stamp.ts` gives every repo the same two-tier flow:
+A local pre-push gate that re-verifies unchanged code on every push is slow, and the full gate is a manual command that only the owner starts. `scripts/gate-stamp.ts` gives every repo the same two-tier flow:
 
-| Tier      | Runs                                                  | Stamp   |
-| --------- | ----------------------------------------------------- | ------- |
-| Fast gate | on every push, related checks only                    | `smart` |
-| Full gate | once per PR, before it opens: every test, every build | `full`  |
+| Tier      | Runs                                                     | Stamp   |
+| --------- | -------------------------------------------------------- | ------- |
+| Fast gate | on every push, related checks only                       | `smart` |
+| Full gate | only when the owner asks for it: every test, every build | `full`  |
 
-A stamp is a local file in the git common dir (`.git/quality-gate-stamps/`), keyed on the commit's **tree hash**, the hash of the gate's own files, the node major version and the lockfile hash. Any content, lockfile or gate change gives a new key, so a stamp can never vouch for different code. A `smart` stamp never satisfies a `full` check; a full pass also records the `smart` stamp. A dirty working tree is never stamped. Before the pull request opens, a new commit after the full stamp needs a new full run. Once it is open, nothing does: see [`AGENTS.md` §3.4](./AGENTS.md#34--once-the-pull-request-is-open).
+A stamp is a local file in the git common dir (`.git/quality-gate-stamps/`), keyed on the commit's **tree hash**, the hash of the gate's own files, the node major version and the lockfile hash. Any content, lockfile or gate change gives a new key, so a stamp can never vouch for different code. A `smart` stamp never satisfies a `full` check; a full pass also records the `smart` stamp. A dirty working tree is never stamped. No commit calls for a hand-run full gate: see [`AGENTS.md` §3.3](./AGENTS.md#33--when-ai-runs-the-gate) and [§3.4](./AGENTS.md#34--once-the-pull-request-is-open).
 
 ### Contract every repo exposes
 
