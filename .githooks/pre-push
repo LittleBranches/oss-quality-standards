@@ -3,4 +3,8 @@
 # Runs: Prettier check → tsc → Docusaurus build (30–90s depending on cache)
 # Fail fast: set -e exits on the first non-zero command
 set -e
+# git runs a hook with GIT_DIR and friends set to the real repository, and every test started below would inherit them: a
+# test that runs `git init` in a throw-away folder would then change the real repository. Clear them before anything runs.
+# The hook runs in the repository's top folder, so the git commands below still find it.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 npm run check:verify
