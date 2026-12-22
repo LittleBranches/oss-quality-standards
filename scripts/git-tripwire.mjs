@@ -21,7 +21,8 @@ import path from 'node:path';
 export function checksum(file) {
   try {
     let text = readFileSync(file, 'utf-8');
-    if (path.basename(file) === 'config') text = text.replace(/^\[branch "[^\n]*\]\n(?:[ \t]+[^\n]*\n?)*/gm, '');
+    if (path.basename(file) === 'config')
+      text = text.replace(/^\[branch "[^\n]*\]\n(?:[ \t]+[^\n]*\n?)*/gm, '');
     return createHash('sha1').update(text).digest('hex');
   } catch {
     return 'missing';
@@ -30,9 +31,13 @@ export function checksum(file) {
 
 /** The files to watch, or `null` when this is not a git checkout (an unpacked archive). */
 export function watchedFiles() {
-  const git = (...args) => execFileSync('git', args, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  const git = (...args) =>
+    execFileSync('git', args, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   try {
-    return [path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'config'), path.join(git('rev-parse', '--absolute-git-dir'), 'HEAD')];
+    return [
+      path.join(git('rev-parse', '--path-format=absolute', '--git-common-dir'), 'config'),
+      path.join(git('rev-parse', '--absolute-git-dir'), 'HEAD'),
+    ];
   } catch {
     return null;
   }
@@ -49,12 +54,17 @@ function main(argv) {
   const status = result.status ?? 1;
   const changed = files ? files.filter((file, index) => checksum(file) !== before[index]) : [];
   if (changed.length > 0) {
-    console.error(`\nA test changed the real repository: ${changed.join(', ')}.\nA test that runs git must remove the GIT_* variables from its environment.`);
+    console.error(
+      `\nA test changed the real repository: ${changed.join(', ')}.\nA test that runs git must remove the GIT_* variables from its environment.`,
+    );
     return 1;
   }
   return status;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)
+) {
   process.exit(main(process.argv.slice(2)));
 }
